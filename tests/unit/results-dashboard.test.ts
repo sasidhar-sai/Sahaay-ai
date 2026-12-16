@@ -262,7 +262,44 @@ describe('Two-Engine Results Dashboard & Active Persona Bar (Improvement #7)', (
       );
 
       expect(decoded).toContain(DICTIONARY.en.funnelStatusConnected);
-      expect(decoded).toContain('Gemini 2.5 Flash Active');
+      expect(decoded).toContain('Gemini 3.5 Flash Lite Active');
+    });
+
+    it('shows partial fallback status when only some schemes have Gemini reasoning', () => {
+      const mockResponsePartial: MatchApiResponse = {
+        success: true,
+        totalCatalogCount: 12,
+        deterministicPassedCount: 2,
+        matchedSchemes: [
+          {
+            ...mockMatchedItem,
+            aiInsights: { ...mockMatchedItem.aiInsights, isFallbackGenerated: false, model: 'gemini-3.5-flash-lite' }
+          },
+          {
+            ...mockMatchedItem,
+            scheme: { ...mockScheme, id: 'pm-fasal-bima' },
+            aiInsights: { ...mockMatchedItem.aiInsights, isFallbackGenerated: true }
+          }
+        ],
+        aiMetadata: {
+          status: 'partial_fallback',
+          model: 'gemini-3.5-flash-lite',
+          geminiCount: 1,
+          fallbackCount: 1
+        },
+        disclaimer: { en: 'test', hi: 'test' },
+        processingTimeMs: 40
+      };
+
+      const { decoded } = renderComponent(
+        React.createElement(TwoEngineFunnel, {
+          matchResponse: mockResponsePartial,
+          currentLang: 'en'
+        })
+      );
+
+      expect(decoded).toContain(DICTIONARY.en.funnelStatusPartialFallback);
+      expect(decoded).not.toContain(DICTIONARY.en.funnelStatusConnected);
     });
 
     it('shows deterministic fallback status when fallback engine was used', () => {
@@ -441,6 +478,7 @@ describe('Two-Engine Results Dashboard & Active Persona Bar (Improvement #7)', (
         'funnelCandidatesReceived',
         'funnelAiStatus',
         'funnelStatusConnected',
+        'funnelStatusPartialFallback',
         'funnelStatusFallback',
         'funnelStatusNone',
         'funnelAiRoleNote',

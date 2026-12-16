@@ -264,6 +264,14 @@ export interface TwoEngineFunnelProps {
   currentLang: Language;
 }
 
+const formatModelDisplayName = (model?: string): string => {
+  if (!model) return 'Gemini 3.5 Flash Lite';
+  const normalized = model.replace(/^models\//, '').toLowerCase();
+  if (normalized === 'gemini-3.5-flash-lite') return 'Gemini 3.5 Flash Lite';
+  if (normalized === 'gemini-3.1-flash-lite') return 'Gemini 3.1 Flash Lite';
+  return model.replace(/^models\//, '');
+};
+
 export const TwoEngineFunnel: React.FC<TwoEngineFunnelProps> = ({
   matchResponse,
   currentLang
@@ -276,10 +284,22 @@ export const TwoEngineFunnel: React.FC<TwoEngineFunnelProps> = ({
   const excludedByRules = Math.max(0, totalEvaluated - passedDeterministic);
   const candidatesPassedToGemini = passedDeterministic;
 
-  // Determine Gemini AI reasoning vs fallback state
-  const isFallbackActive = matchResponse.matchedSchemes.length > 0
-    ? matchResponse.matchedSchemes.every(s => s.aiInsights.isFallbackGenerated)
-    : false;
+  // Determine Gemini AI reasoning vs fallback state accurately (never falsely claim Gemini is active)
+  const matchedSchemes = matchResponse.matchedSchemes;
+  const fallbackCount = matchResponse.aiMetadata
+    ? matchResponse.aiMetadata.fallbackCount
+    : matchedSchemes.filter(s => s.aiInsights.isFallbackGenerated).length;
+  const geminiCount = matchResponse.aiMetadata
+    ? matchResponse.aiMetadata.geminiCount
+    : matchedSchemes.length - fallbackCount;
+
+  const isFallbackActive = matchResponse.aiMetadata
+    ? matchResponse.aiMetadata.status === 'fallback'
+    : matchedSchemes.length > 0 && fallbackCount === matchedSchemes.length;
+  const isPartialFallback = matchResponse.aiMetadata
+    ? matchResponse.aiMetadata.status === 'partial_fallback'
+    : geminiCount > 0 && fallbackCount > 0;
+  const activeModelLabel = formatModelDisplayName(matchResponse.aiMetadata?.model);
 
   return (
     <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm">
@@ -362,7 +382,7 @@ export const TwoEngineFunnel: React.FC<TwoEngineFunnelProps> = ({
               </h3>
             </div>
             <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
-              {dict.engine2FunnelBadge}
+              {matchResponse.aiMetadata?.model ? activeModelLabel : dict.engine2FunnelBadge}
             </span>
           </div>
 
@@ -386,13 +406,21 @@ export const TwoEngineFunnel: React.FC<TwoEngineFunnelProps> = ({
                   <span className="text-xs font-bold text-slate-500">
                     {dict.funnelStatusNone}
                   </span>
-                ) : isFallbackActive ? (
+                ) : isFallbackActive || geminiCount === 0 ? (
                   <span className="text-xs font-bold text-amber-700">
                     {dict.funnelStatusFallback}
                   </span>
+                ) : isPartialFallback ? (
+                  <span className="text-xs font-bold text-amber-700">
+                    {dict.funnelStatusPartialFallback}
+                  </span>
                 ) : (
                   <span className="text-xs font-bold text-emerald-700">
-                    {dict.funnelStatusConnected}
+                    {matchResponse.aiMetadata?.model
+                      ? currentLang === 'hi'
+                        ? `${activeModelLabel} सक्रिय`
+                        : `${activeModelLabel} Active`
+                      : dict.funnelStatusConnected}
                   </span>
                 )}
               </div>
@@ -531,7 +559,7 @@ export const SchemeCard: React.FC<SchemeCardProps> = ({ matchedItem, currentLang
             <span>
               {aiInsights.isFallbackGenerated
                 ? `${dict.aiAnalysisBadge} (Fallback Reasoner)`
-                : `${dict.aiAnalysisBadge} (Gemini 2.5 Flash)`}
+                : `${dict.aiAnalysisBadge} (${formatModelDisplayName(aiInsights.model)})`}
             </span>
           </span>
           <span className="text-[11px] text-slate-500 italic">

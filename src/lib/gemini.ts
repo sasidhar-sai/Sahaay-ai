@@ -1,7 +1,10 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 import { UserProfile } from '@/types/profile';
 import { VerifiedScheme } from '@/types/scheme';
 import { GeminiMatchResponseSchema } from './validation';
+
+export const DEFAULT_GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'] as const;
+export const GEMINI_REQUEST_TIMEOUT_MS = 18_000;
 
 export interface SchemeAiInsight {
   schemeId: string;
@@ -12,6 +15,77 @@ export interface SchemeAiInsight {
   recommendedNextSteps: string[];
   recommendedNextStepsHi: string[];
   isFallbackGenerated: boolean;
+  model?: string;
+}
+
+export interface GeminiInsightsGenerationResult {
+  insightsMap: Map<string, SchemeAiInsight>;
+  model?: string;
+  usedFallback: boolean;
+  fallbackReason?: string;
+}
+
+function sanitizeDiagnosticText(text: string): string {
+  return text
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED_KEY]')
+    .replace(/([?&]key=)[^&\s]+/gi, '$1[REDACTED]')
+    .replace(/(bearer\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]');
+}
+
+function extractSafeErrorDetails(error: unknown): {
+  errorName: string;
+  status?: number;
+  message: string;
+  isTimeout: boolean;
+} {
+  if (error instanceof Error) {
+    const withStatus = error as Error & { status?: number; code?: number };
+    const status = typeof withStatus.status === 'number'
+      ? withStatus.status
+      : typeof withStatus.code === 'number'
+        ? withStatus.code
+        : undefined;
+    const isTimeout = error.name === 'AbortError' || error.name === 'TimeoutError';
+    return {
+      errorName: error.name || 'Error',
+      status,
+      message: sanitizeDiagnosticText(error.message || 'Unknown error').slice(0, 400),
+      isTimeout
+    };
+  }
+  return {
+    errorName: 'UnknownError',
+    message: sanitizeDiagnosticText(String(error)).slice(0, 400),
+    isTimeout: false
+  };
+}
+
+function stripMarkdownJsonFences(rawText: string): string {
+  const trimmed = rawText.trim();
+  const fencedMatch = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return fencedMatch ? fencedMatch[1].trim() : trimmed;
+}
+
+function getConfiguredApiKey(): string | undefined {
+  const raw = process.env.GEMINI_API_KEY?.trim();
+  if (!raw) return undefined;
+  return raw.replace(/^['"]|['"]$/g, '').trim();
+}
+
+function getModelCandidates(): string[] {
+  const envModel = process.env.GEMINI_MODEL?.trim();
+  if (envModel) {
+    return [envModel, ...DEFAULT_GEMINI_MODELS.filter(m => m !== envModel)];
+  }
+  return [...DEFAULT_GEMINI_MODELS];
+}
+
+export function formatGeminiModelDisplayName(model?: string): string {
+  if (!model) return 'Gemini 3.5 Flash Lite';
+  const normalized = model.replace(/^models\//, '').toLowerCase();
+  if (normalized === 'gemini-3.5-flash-lite') return 'Gemini 3.5 Flash Lite';
+  if (normalized === 'gemini-3.1-flash-lite') return 'Gemini 3.1 Flash Lite';
+  return model.replace(/^models\//, '');
 }
 
 /**
@@ -77,48 +151,59 @@ export function generateDeterministicFallbackInsight(profile: UserProfile, schem
 }
 
 /**
- * Invokes Gemini 2.5 Flash through the server-side @google/genai SDK to generate
+ * Invokes Gemini through the server-side @google/genai SDK to generate
  * personalized relevance explanations, document requirements, and next steps.
- * 
+ *
  * STRICT PRIVACY GUARANTEE:
  * - No user profile PII (names, emails, exact sensitive IDs) is logged to console or telemetry.
  * - Anonymous profile parameters (age bracket, occupation type) are passed in-memory only.
  */
-export async function generateGeminiSchemeInsights(
+export async function generateGeminiSchemeInsightsWithMeta(
   profile: UserProfile,
   candidateSchemes: VerifiedScheme[]
-): Promise<Map<string, SchemeAiInsight>> {
+): Promise<GeminiInsightsGenerationResult> {
   const insightsMap = new Map<string, SchemeAiInsight>();
 
   if (candidateSchemes.length === 0) {
-    return insightsMap;
+    return {
+      insightsMap,
+      usedFallback: false
+    };
   }
 
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = getConfiguredApiKey();
 
   // If no API key is set, immediately use deterministic fallback without errors
   if (!apiKey || apiKey === 'your_gemini_api_key_here') {
+    console.warn('[Gemini] Reasoning skipped: GEMINI_API_KEY is missing or placeholder; using deterministic fallback.', {
+      candidateCount: candidateSchemes.length
+    });
     for (const scheme of candidateSchemes) {
       insightsMap.set(scheme.id, generateDeterministicFallbackInsight(profile, scheme));
     }
-    return insightsMap;
+    return {
+      insightsMap,
+      usedFallback: true,
+      fallbackReason: 'missing_or_placeholder_api_key'
+    };
   }
 
-  try {
-    const ai = new GoogleGenAI({ apiKey });
+  const ai = new GoogleGenAI({ apiKey });
+  const modelCandidates = getModelCandidates();
+  const candidateIds = new Set(candidateSchemes.map(s => s.id));
 
-    // Prepare anonymized candidate summary for Gemini prompt
-    const schemesSummary = candidateSchemes.map(s => ({
-      id: s.id,
-      name: s.name,
-      nameHi: s.nameHi,
-      category: s.category,
-      benefits: s.benefits,
-      documents: s.documents.map(d => ({ name: d.name, mandatory: d.isMandatory })),
-      officialSource: s.verifiedSource.sourceName
-    }));
+  // Prepare anonymized candidate summary for Gemini prompt
+  const schemesSummary = candidateSchemes.map(s => ({
+    id: s.id,
+    name: s.name,
+    nameHi: s.nameHi,
+    category: s.category,
+    benefits: s.benefits,
+    documents: s.documents.map(d => ({ name: d.name, mandatory: d.isMandatory })),
+    officialSource: s.verifiedSource.sourceName
+  }));
 
-    const prompt = `You are Sahaay AI's social welfare advisor. Analyze the following candidate government schemes that have ALREADY passed deterministic eligibility checks for an Indian citizen profile.
+  const prompt = `You are Sahaay AI's social welfare advisor. Analyze the following candidate government schemes that have ALREADY passed deterministic eligibility checks for an Indian citizen profile.
 
 User Demographic Profile (Anonymized):
 - Age: ${profile.age}
@@ -151,88 +236,201 @@ STRICT INSTRUCTIONS:
 - Clearly preserve that final eligibility and approval are determined by the relevant government authority.
 - Output MUST be valid JSON adhering to the specified schema.`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: 'object',
+  const responseSchema = {
+    type: Type.OBJECT,
+    properties: {
+      insights: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
           properties: {
-            insights: {
-              type: 'array',
-              items: {
-                type: 'object',
-                properties: {
-                  schemeId: { type: 'string' },
-                  whyRelevant: { type: 'string' },
-                  whyRelevantHi: { type: 'string' },
-                  keyConsiderations: {
-                    type: 'array',
-                    items: { type: 'string' }
-                  },
-                  keyConsiderationsHi: {
-                    type: 'array',
-                    items: { type: 'string' }
-                  },
-                  recommendedNextSteps: {
-                    type: 'array',
-                    items: { type: 'string' }
-                  },
-                  recommendedNextStepsHi: {
-                    type: 'array',
-                    items: { type: 'string' }
-                  }
-                },
-                required: [
-                  'schemeId',
-                  'whyRelevant',
-                  'whyRelevantHi',
-                  'keyConsiderations',
-                  'keyConsiderationsHi',
-                  'recommendedNextSteps',
-                  'recommendedNextStepsHi'
-                ]
-              }
+            schemeId: { type: Type.STRING },
+            whyRelevant: { type: Type.STRING },
+            whyRelevantHi: { type: Type.STRING },
+            keyConsiderations: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING }
+            },
+            keyConsiderationsHi: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING }
+            },
+            recommendedNextSteps: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING }
+            },
+            recommendedNextStepsHi: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING }
             }
           },
-          required: ['insights']
-        },
-        temperature: 0.2
-      }
-    });
-
-    const responseText = response.text;
-    if (responseText) {
-      const parsedJson = JSON.parse(responseText);
-      const validation = GeminiMatchResponseSchema.safeParse(parsedJson);
-
-      if (validation.success) {
-        for (const item of validation.data.insights) {
-          insightsMap.set(item.schemeId, {
-            schemeId: item.schemeId,
-            whyRelevant: item.whyRelevant,
-            whyRelevantHi: item.whyRelevantHi,
-            keyConsiderations: item.keyConsiderations,
-            keyConsiderationsHi: item.keyConsiderationsHi,
-            recommendedNextSteps: item.recommendedNextSteps,
-            recommendedNextStepsHi: item.recommendedNextStepsHi,
-            isFallbackGenerated: false
-          });
+          required: [
+            'schemeId',
+            'whyRelevant',
+            'whyRelevantHi',
+            'keyConsiderations',
+            'keyConsiderationsHi',
+            'recommendedNextSteps',
+            'recommendedNextStepsHi'
+          ]
         }
       }
+    },
+    required: ['insights']
+  };
+
+  let succeededModel: string | undefined;
+  let lastFailureReason = 'unknown_failure';
+  let totalMatchedCount = 0;
+
+  for (const model of modelCandidates) {
+    const attemptStart = Date.now();
+    try {
+      const abortSignal =
+        typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+          ? AbortSignal.timeout(GEMINI_REQUEST_TIMEOUT_MS)
+          : undefined;
+
+      const response = await ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          ...(abortSignal ? { abortSignal } : {}),
+          responseMimeType: 'application/json',
+          responseSchema,
+          temperature: 0.2
+        }
+      });
+
+      const durationMs = Date.now() - attemptStart;
+      const responseText = response.text;
+
+      if (!responseText || !responseText.trim()) {
+        lastFailureReason = 'empty_response_text';
+        console.warn('[Gemini] Empty response text received.', {
+          model,
+          durationMs,
+          finishReason: response.candidates?.[0]?.finishReason
+        });
+        continue;
+      }
+
+      let parsedJson: unknown;
+      try {
+        parsedJson = JSON.parse(stripMarkdownJsonFences(responseText));
+      } catch (parseErr) {
+        const parseDetails = extractSafeErrorDetails(parseErr);
+        lastFailureReason = 'json_parse_error';
+        console.warn('[Gemini] Failed to parse JSON response.', {
+          model,
+          durationMs,
+          errorName: parseDetails.errorName,
+          message: parseDetails.message
+        });
+        continue;
+      }
+
+      const validation = GeminiMatchResponseSchema.safeParse(parsedJson);
+      if (!validation.success) {
+        lastFailureReason = 'schema_validation_failed';
+        console.warn('[Gemini] Response failed Zod schema validation.', {
+          model,
+          durationMs,
+          issueCount: validation.error.issues.length,
+          issues: validation.error.issues.slice(0, 5).map(i => `${i.path.join('.')}:${i.code}`)
+        });
+        continue;
+      }
+
+      let matchedForModel = 0;
+      for (const item of validation.data.insights) {
+        if (!candidateIds.has(item.schemeId)) {
+          continue;
+        }
+        insightsMap.set(item.schemeId, {
+          schemeId: item.schemeId,
+          whyRelevant: item.whyRelevant,
+          whyRelevantHi: item.whyRelevantHi,
+          keyConsiderations: item.keyConsiderations,
+          keyConsiderationsHi: item.keyConsiderationsHi,
+          recommendedNextSteps: item.recommendedNextSteps,
+          recommendedNextStepsHi: item.recommendedNextStepsHi,
+          isFallbackGenerated: false,
+          model
+        });
+        matchedForModel++;
+      }
+
+      if (matchedForModel === 0) {
+        lastFailureReason = 'no_matching_scheme_ids';
+        console.warn('[Gemini] Response contained zero matching candidate scheme IDs.', {
+          model,
+          durationMs,
+          candidateCount: candidateSchemes.length,
+          returnedCount: validation.data.insights.length
+        });
+        continue;
+      }
+
+      succeededModel = model;
+      totalMatchedCount = matchedForModel;
+      break;
+    } catch (error) {
+      const durationMs = Date.now() - attemptStart;
+      const safeErr = extractSafeErrorDetails(error);
+      lastFailureReason = safeErr.isTimeout
+        ? 'request_timeout'
+        : safeErr.status
+          ? `api_status_${safeErr.status}`
+          : safeErr.errorName;
+
+      console.error('[Gemini] API request failed.', {
+        model,
+        durationMs,
+        status: safeErr.status,
+        errorName: safeErr.errorName,
+        isTimeout: safeErr.isTimeout,
+        message: safeErr.message
+      });
     }
-  } catch (error) {
-    // Note: Do NOT log user profile PII on error
-    // Graceful fallback to deterministic insights
   }
 
   // Ensure every candidate scheme has an insight (fallback for any missing)
+  let fallbackCount = 0;
   for (const scheme of candidateSchemes) {
     if (!insightsMap.has(scheme.id)) {
       insightsMap.set(scheme.id, generateDeterministicFallbackInsight(profile, scheme));
+      fallbackCount++;
     }
   }
 
+  if (succeededModel) {
+    console.info('[Gemini] Scheme insights generated.', {
+      model: succeededModel,
+      candidateCount: candidateSchemes.length,
+      geminiCount: totalMatchedCount,
+      fallbackCount
+    });
+  } else {
+    console.error('[Gemini] All Gemini attempts failed; serving deterministic fallback.', {
+      candidateCount: candidateSchemes.length,
+      fallbackCount,
+      reason: lastFailureReason
+    });
+  }
+
+  return {
+    insightsMap,
+    model: succeededModel,
+    usedFallback: fallbackCount > 0,
+    fallbackReason: fallbackCount > 0 ? (succeededModel ? 'partial_missing_schemes' : lastFailureReason) : undefined
+  };
+}
+
+export async function generateGeminiSchemeInsights(
+  profile: UserProfile,
+  candidateSchemes: VerifiedScheme[]
+): Promise<Map<string, SchemeAiInsight>> {
+  const { insightsMap } = await generateGeminiSchemeInsightsWithMeta(profile, candidateSchemes);
   return insightsMap;
 }

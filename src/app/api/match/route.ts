@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import schemesData from '@/data/schemes.json';
 import { VerifiedScheme } from '@/types/scheme';
-import { MatchApiResponse, MatchedSchemeResult } from '@/types/match';
+import { MatchApiAiMetadata, MatchApiResponse, MatchedSchemeResult } from '@/types/match';
 import { UserProfileInputSchema } from '@/lib/validation';
 import { filterEligibleSchemes, calculateRelevanceScore } from '@/lib/matcher';
-import { generateGeminiSchemeInsights } from '@/lib/gemini';
+import {
+  generateDeterministicFallbackInsight,
+  generateGeminiSchemeInsightsWithMeta
+} from '@/lib/gemini';
 import { DICTIONARY } from '@/lib/i18n';
 
 // Static load of authentic schemes catalog
@@ -46,34 +49,48 @@ export async function POST(request: NextRequest) {
     // Sort by relevance score descending
     scoredCandidates.sort((a, b) => b.relevanceScore.score - a.relevanceScore.score);
 
-    // Step 4: AI Reasoning with Gemini 2.5 Flash (@google/genai)
+    // Step 4: AI Reasoning with Gemini (@google/genai)
     const topCandidates = scoredCandidates.map(sc => sc.scheme);
-    const aiInsightsMap = await generateGeminiSchemeInsights(profile, topCandidates);
+    const { insightsMap: aiInsightsMap, model: geminiModel } =
+      await generateGeminiSchemeInsightsWithMeta(profile, topCandidates);
 
     // Step 5: Format Final Results ensuring Strict Separation of Verified Data and AI Reasoning
     const matchedSchemes: MatchedSchemeResult[] = scoredCandidates.map(({ scheme, relevanceScore }) => {
-      const aiInsight = aiInsightsMap.get(scheme.id);
+      const aiInsight = aiInsightsMap.get(scheme.id) ?? generateDeterministicFallbackInsight(profile, scheme);
 
       return {
         scheme,
         relevanceScore,
         aiInsights: {
-          whyRelevant: aiInsight?.whyRelevant || scheme.summary,
-          whyRelevantHi: aiInsight?.whyRelevantHi || scheme.summaryHi,
-          keyConsiderations: aiInsight?.keyConsiderations || [],
-          keyConsiderationsHi: aiInsight?.keyConsiderationsHi || [],
-          recommendedNextSteps: aiInsight?.recommendedNextSteps || [],
-          recommendedNextStepsHi: aiInsight?.recommendedNextStepsHi || [],
-          isFallbackGenerated: aiInsight?.isFallbackGenerated ?? false
+          whyRelevant: aiInsight.whyRelevant,
+          whyRelevantHi: aiInsight.whyRelevantHi,
+          keyConsiderations: aiInsight.keyConsiderations,
+          keyConsiderationsHi: aiInsight.keyConsiderationsHi,
+          recommendedNextSteps: aiInsight.recommendedNextSteps,
+          recommendedNextStepsHi: aiInsight.recommendedNextStepsHi,
+          isFallbackGenerated: aiInsight.isFallbackGenerated,
+          ...(aiInsight.model ? { model: aiInsight.model } : {})
         }
       };
     });
+
+    const geminiCount = matchedSchemes.filter(s => !s.aiInsights.isFallbackGenerated).length;
+    const fallbackCount = matchedSchemes.length - geminiCount;
+    const aiMetadata: MatchApiAiMetadata =
+      matchedSchemes.length === 0
+        ? { status: 'none', geminiCount: 0, fallbackCount: 0 }
+        : fallbackCount === 0
+          ? { status: 'gemini', model: geminiModel, geminiCount, fallbackCount }
+          : geminiCount === 0
+            ? { status: 'fallback', geminiCount, fallbackCount }
+            : { status: 'partial_fallback', model: geminiModel, geminiCount, fallbackCount };
 
     const response: MatchApiResponse = {
       success: true,
       totalCatalogCount: verifiedCatalog.length,
       deterministicPassedCount: eligibleCandidates.length,
       matchedSchemes,
+      aiMetadata,
       disclaimer: {
         en: DICTIONARY.en.disclaimerText,
         hi: DICTIONARY.hi.disclaimerText
@@ -84,6 +101,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(response, { status: 200 });
   } catch (error) {
     // Note: No user profile PII is logged to console or logs
+    console.error('[MatchAPI] Unexpected error during scheme matching:', {
+      errorName: error instanceof Error ? error.name : 'UnknownError'
+    });
     return NextResponse.json(
       {
         success: false,

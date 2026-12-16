@@ -36,7 +36,15 @@ export interface MatchedSchemeResult {
     recommendedNextSteps: string[];
     recommendedNextStepsHi: string[];
     isFallbackGenerated: boolean;
+    model?: string;
   };
+}
+
+export interface MatchApiAiMetadata {
+  status: 'gemini' | 'partial_fallback' | 'fallback' | 'none';
+  model?: string;
+  geminiCount: number;
+  fallbackCount: number;
 }
 
 export interface MatchApiResponse {
@@ -44,6 +52,7 @@ export interface MatchApiResponse {
   totalCatalogCount: number;
   deterministicPassedCount: number;
   matchedSchemes: MatchedSchemeResult[];
+  aiMetadata?: MatchApiAiMetadata;
   disclaimer: {
     en: string;
     hi: string;
