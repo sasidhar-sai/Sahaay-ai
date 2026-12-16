@@ -1,7 +1,19 @@
 <p align="center">
   <img src="sahaay-ai-banner.png" width="100%" alt="Sahaay AI Project Banner">
 </p>
-# 🇮🇳 Sahaay AI
+# Sahaay AI
+
+### AI-Powered Government Welfare Scheme Discovery & Eligibility Matching Platform
+
+<p align="center">
+  <strong>Making Government Welfare Schemes Easier to Discover, Understand, and Access.</strong>
+</p>
+
+<p align="center">
+  <a href="https://sahaay-ai-bay.vercel.app/">🌐 Live Demo</a> •
+  <a href="https://github.com/sasidhar-sai/Sahaay-ai">💻 GitHub Repository</a>
+</p>
+
 <p align="center">
   <img src="https://img.shields.io/badge/Framework-Next.js-black?logo=next.js" />
   <img src="https://img.shields.io/badge/Language-TypeScript-blue?logo=typescript" />
@@ -10,19 +22,7 @@
   <img src="https://img.shields.io/badge/Tests-73%20Passing-brightgreen" />
 </p>
 
-### AI-Powered Government Welfare Scheme Discovery & Eligibility Matching Platform
-
-\<p align="center">
-&#x20; \<strong>Making Government Welfare Schemes Easier to Discover, Understand, and Access.\</strong>
-\</p>
-
-\<p align="center">
-&#x20; \<a href="[https://sahaay-ai-bay.vercel.app/](https://sahaay-ai-bay.vercel.app/)">🌐 Live Demo\</a> •
-&#x20; \<a href="[https://github.com/sasidhar-sai/Sahaay-ai](https://github.com/sasidhar-sai/Sahaay-ai)">💻 GitHub Repository\</a>
-\</p>
-
 ---
-
 ## 🚀 Project Overview
 
 Sahaay AI is an AI-powered welfare scheme discovery and eligibility matching platform designed to help Indian citizens discover government welfare schemes that may be relevant to their personal circumstances.
