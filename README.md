@@ -388,6 +388,21 @@ Potential future development areas include:
 **Repository:** [Sahaay AI](https://github.com/sasidhar-sai/Sahaay-ai)
 
 **Live Application:** [sahaay-ai-bay.vercel.app](https://sahaay-ai-bay.vercel.app/)
+## 🖥️ Live Application
+## 📸 Application Screenshots
+
+### Homepage
+![Sahaay AI Homepage](screenshots/homepage.png)
+
+### User Profile
+![User Profile Form](screenshots/profile-form.png)
+
+### Two-Engine Evaluation Dashboard
+![Evaluation Dashboard](screenshots/architecture.png)
+
+### Scheme Results
+![Scheme Results](screenshots/Recommended schemes.png)
+
 
 ---
 
