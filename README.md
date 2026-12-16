@@ -1,3 +1,6 @@
+<p align="center">
+  <img src="sahaay-ai-banner.png" width="100%" alt="Sahaay AI Project Banner">
+</p>
 # 🇮🇳 Sahaay AI
 
 ### AI-Powered Government Welfare Scheme Discovery & Eligibility Matching Platform
