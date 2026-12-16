@@ -402,10 +402,11 @@ Potential future development areas include:
 ![Architecture Pipeline](screenshots/architecture.png)
 
 ### 4. Recommended Government Schemes
-![Recommended Schemes](screenshots/recommended-schemes.png)
+![Recommended Schemes](screenshots/Recommended%20schemes.png)
 
 ### 5. Benefits, Documents and Application Steps
-![Benefits, Documents and Application Steps](screenshots/benefits-documents-application-steps.png)
-\<p align="center">   \<strong>Building technology that makes public welfare information easier to access.\</strong> \</p>
+![Benefits, Documents and Application Steps](screenshots/Benefits%2C%20documents%20and%20application%20steps.png)
 
-\<p align="center">   Made with ❤️ for social impact. \</p>
+**Building technology that makes public welfare information easier to access.**
+
+Made with ❤️ for social impact.
