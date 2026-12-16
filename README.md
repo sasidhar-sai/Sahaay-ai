@@ -389,23 +389,23 @@ Potential future development areas include:
 
 **Live Application:** [sahaay-ai-bay.vercel.app](https://sahaay-ai-bay.vercel.app/)
 ## 🖥️ Live Application
+---
 ## 📸 Application Screenshots
 
-### Homepage
+### 1. Homepage
 ![Sahaay AI Homepage](screenshots/homepage.png)
 
-### User Profile
-![User Profile Form](screenshots/profile-form.png)
+### 2. Citizen Profile
+![Citizen Profile](screenshots/citizen-profile.png)
 
-### Two-Engine Evaluation Dashboard
-![Evaluation Dashboard](screenshots/architecture.png)
+### 3. Two-Engine Architecture
+![Architecture Pipeline](screenshots/architecture.png)
 
-### Scheme Results
-![Scheme Results](screenshots/Recommended schemes.png)
+### 4. Recommended Government Schemes
+![Recommended Schemes](screenshots/recommended-schemes.png)
 
-
----
-
+### 5. Benefits, Documents and Application Steps
+![Benefits, Documents and Application Steps](screenshots/benefits-documents-application-steps.png)
 \<p align="center">   \<strong>Building technology that makes public welfare information easier to access.\</strong> \</p>
 
 \<p align="center">   Made with ❤️ for social impact. \</p>
