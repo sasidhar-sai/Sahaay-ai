@@ -2,6 +2,13 @@
   <img src="sahaay-ai-banner.png" width="100%" alt="Sahaay AI Project Banner">
 </p>
 # 🇮🇳 Sahaay AI
+<p align="center">
+  <img src="https://img.shields.io/badge/Framework-Next.js-black?logo=next.js" />
+  <img src="https://img.shields.io/badge/Language-TypeScript-blue?logo=typescript" />
+  <img src="https://img.shields.io/badge/AI-Google%20Gemini-purple" />
+  <img src="https://img.shields.io/badge/Deployment-Vercel-black?logo=vercel" />
+  <img src="https://img.shields.io/badge/Tests-73%20Passing-brightgreen" />
+</p>
 
 ### AI-Powered Government Welfare Scheme Discovery & Eligibility Matching Platform
 
